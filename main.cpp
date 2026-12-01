@@ -1,6 +1,7 @@
 // 小学多边形面积、周长计算练习
 #include "shape.h"
 #include "derived.h"
+#include "usermgr.h"
 
 #include <iostream>
 #include <vector>
@@ -32,6 +33,15 @@ string numToStr(double v) {
     ostringstream oss;
     oss << defaultfloat << setprecision(6) << v;
     return oss.str();
+}
+
+// 读取一整行文本：用户名、密码这类内容不能用 cin >>，否则遇到空格就截断
+// cin >> ws 会先吃掉上一条 cin >> choice 留在缓冲区里的换行
+string readLine(const string& tip) {
+    cout << tip;
+    string s;
+    if (!getline(cin >> ws, s)) return "";
+    return s;
 }
 
 // 一道题：图形指针 + 标准答案 + 用户作答
@@ -195,6 +205,12 @@ public:
         }
     }
 
+    // 清空会话题库：换用户登录时用，避免看到别人的题目和作答
+    void clear() {
+        qs_.clear();
+        total_ = 0; correct_ = 0; sumScore_ = 0.0;
+    }
+
     // 存盘：一行一个对象，首字符是类型标签，空格分隔参数
     void save(const string& path) const {
         ofstream ofs(path);
@@ -232,7 +248,8 @@ public:
 
 int main() {
     QuestionBank bank;
-    const string dataFile = "questions.dat";
+    UserManager users("users.dat");   // 用户数据文件
+    users.load();                     // 首次运行时文件不存在，按空用户表处理
 
     cout << "========================================\n"
          << " 小学多边形面积·周长计算练习\n" 
@@ -240,7 +257,52 @@ int main() {
          << "========================================\n";
 
     while (true) {
-        cout << "\n[1] 开始答题  [2] 回顾错题  [3] 保存题库  [4] 读取题库  [0] 退出\n"
+        // ---------- 未登录：只提供注册、登录 ----------
+        if (!users.isLogin()) {
+            cout << "\n========== 用户中心（未登录）==========\n"
+                 << "[1] 注册新用户  [2] 登录  [0] 退出\n"
+                 << "请选择：";
+            int choice = 0;
+            cin >> choice;
+            if (!cin) { QuestionBank::clearInput(); continue; }
+
+            if (choice == 1) {          // 注册
+                cout << "（用户 " << users.userCount() << " 个）\n";
+                string name = readLine("用户名（3~16 位字母、数字、下划线）：");
+                string pwd  = readLine("密码（4~20 位，不含空格）：");
+                string msg;
+                if (users.reg(name, pwd, msg)) {
+                    cout << msg << "\n";
+                    if (!users.save())
+                        cout << "警告：写入 users.dat 失败，本次注册只保留在内存中\n";
+                } else {
+                    cout << "注册失败：" << msg << "\n";
+                }
+            } else if (choice == 2) {   // 登录
+                string name = readLine("用户名：");
+                string pwd  = readLine("密码：  ");
+                string msg;
+                if (users.login(name, pwd, msg)) {
+                    bank.clear();       // 换了会话，先清掉上一位用户留下的题目
+                    cout << msg << "，欢迎你，" << users.currentName() << "！\n";
+                } else {
+                    cout << "登录失败：" << msg << "\n";
+                }
+            } else if (choice == 0) {
+                cout << "再见！\n";
+                return 0;
+            } else {
+                cout << "无效选项\n";
+            }
+            continue;
+        }
+
+        // ---------- 已登录：答题菜单 ----------
+        // 题库文件带用户名，每个用户各存各的题，互不覆盖
+        string dataFile = "questions_" + users.currentName() + ".dat";
+
+        cout << "\n========== 当前用户：" << users.currentName() << " ==========\n"
+             << "[1] 开始答题  [2] 回顾错题  [3] 保存题库  [4] 读取题库  [5] 退出登录  [0] 退出\n"
              << "请选择：";
         int choice = 0;
         cin >> choice;
@@ -256,8 +318,26 @@ int main() {
                 break;
             }
             case 2: bank.review(); break;
-            case 3: bank.save(dataFile); break;
-            case 4: bank.load(dataFile); break;
+            case 3:
+                try { bank.save(dataFile); }
+                catch (const exception& e) { cout << "保存失败：" << e.what() << "\n"; }
+                break;
+            case 4: {
+                ifstream probe(dataFile);
+                if (!probe) {
+                    cout << "还没有你的题库文件：" << dataFile << "\n";
+                    break;
+                }
+                probe.close();
+                try { bank.load(dataFile); }
+                catch (const exception& e) { cout << "读取失败：" << e.what() << "\n"; }
+                break;
+            }
+            case 5:
+                bank.clear();           // 登出时清空会话，避免下一个用户看到别人的题
+                users.logout();
+                cout << "已退出登录\n";
+                break;
             case 0: cout << "再见！\n"; return 0;
             default: cout << "无效选项\n";
         }
